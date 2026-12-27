@@ -427,7 +427,9 @@ class MyTheme {
               ),
             ),
           )
-        : mobileTextButtonTheme,
+        : TextButtonThemeData(
+            style: mobileTextButtonTheme.style?.copyWith(
+                foregroundColor: MaterialStatePropertyAll(MyTheme.accent))),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
         backgroundColor: MyTheme.accent,

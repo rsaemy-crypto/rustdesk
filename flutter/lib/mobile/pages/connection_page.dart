@@ -23,10 +23,10 @@ class ConnectionPage extends StatefulWidget implements PageShape {
   ConnectionPage({Key? key, required this.appBarActions}) : super(key: key);
 
   @override
-  final icon = const Icon(Icons.connected_tv);
+  final icon = const Icon(Icons.desktop_windows_outlined);
 
   @override
-  final title = translate("Connection");
+  final title = translate("PCs");
 
   @override
   final List<Widget> appBarActions;
@@ -86,7 +86,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
             delegate: SliverChildListDelegate([
           if (!bind.isCustomClient() && !isIOS)
             Obx(() => _buildUpdateUI(stateGlobal.updateUrl.value)),
-          _buildRemoteIDTextField(),
+          _buildRemoteAccessButton(),
         ])),
         SliverFillRemaining(
           hasScrollBody: true,
@@ -99,6 +99,10 @@ class _ConnectionPageState extends State<ConnectionPage> {
   /// Callback for the connect button.
   /// Connects to the selected peer.
   void onConnect() {
+    final dialogCtx = _raCtx;
+    if (dialogCtx != null && dialogCtx.mounted) {
+      Navigator.of(dialogCtx).pop();
+    }
     var id = _idController.id;
     connect(context, id);
   }
@@ -147,7 +151,77 @@ class _ConnectionPageState extends State<ConnectionPage> {
 
   /// UI for the remote ID TextField.
   /// Search for a peer and connect to it if the id exists.
-  Widget _buildRemoteIDTextField() {
+  // LL patch: the open "Remote access" window, if any
+  BuildContext? _raCtx;
+  StateSetter? _raSetState;
+
+  Widget _buildRemoteAccessButton() {
+    return Align(
+        alignment: Alignment.topCenter,
+        child: Container(
+            constraints: kMobilePageConstraints,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            child: SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: ElevatedButton.icon(
+                    onPressed: _showRemoteAccessDialog,
+                    icon: const Icon(Icons.connected_tv,
+                        color: Colors.white, size: 20),
+                    label: Text(translate('Remote access'),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600))))));
+  }
+
+  void _showRemoteAccessDialog() {
+    showDialog(
+        context: context,
+        builder: (_) => StatefulBuilder(builder: (ctx, setDialogState) {
+              _raCtx = ctx;
+              _raSetState = setDialogState;
+              return Padding(
+                  padding: MediaQuery.of(ctx).viewInsets,
+                  child: Center(
+                      child: SingleChildScrollView(
+                          child: Material(
+                              color: Theme.of(ctx).scaffoldBackgroundColor,
+                              borderRadius: BorderRadius.circular(16),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(translate('Remote access'),
+                                        style: const TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w600)),
+                                    _buildRemoteIDTextField(inDialog: true),
+                                    Row(children: [
+                                      Expanded(
+                                          child: OutlinedButton(
+                                              onPressed: () =>
+                                                  Navigator.of(ctx).pop(),
+                                              child:
+                                                  Text(translate('Cancel')))),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                          child: ElevatedButton(
+                                              onPressed: onConnect,
+                                              child: Text(translate('Connect'),
+                                                  style: const TextStyle(
+                                                      color: Colors.white)))),
+                                    ]),
+                                  ]).paddingAll(16))
+                              .marginSymmetric(horizontal: 20))));
+            })).then((_) {
+      _raCtx = null;
+      _raSetState = null;
+    });
+  }
+
+  Widget _buildRemoteIDTextField({bool inDialog = false}) {
     final w = SizedBox(
       height: 84,
       child: Padding(
@@ -155,6 +229,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
         child: Ink(
           decoration: BoxDecoration(
             color: Theme.of(context).cardColor,
+            border: inDialog ? Border.all(color: MyTheme.accent) : null,
             borderRadius: BorderRadius.all(Radius.circular(13)),
           ),
           child: Row(
@@ -234,7 +309,6 @@ class _ConnectionPageState extends State<ConnectionPage> {
                           fontFamily: 'WorkSans',
                           fontWeight: FontWeight.bold,
                           fontSize: 30,
-                          color: MyTheme.idColor,
                         ),
                         decoration: InputDecoration(
                           labelText: translate('Remote ID'),
@@ -263,6 +337,7 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         _idController.id = option.id;
                         FocusScope.of(context).unfocus();
                       });
+                      _raSetState?.call(() {});
                     },
                     optionsViewBuilder: (BuildContext context,
                         AutocompleteOnSelected<Peer> onSelected,
@@ -334,7 +409,8 @@ class _ConnectionPageState extends State<ConnectionPage> {
                         },
                         icon: Icon(Icons.clear, color: MyTheme.darkGray)),
                   )),
-              SizedBox(
+              if (!inDialog)
+                SizedBox(
                 width: 60,
                 height: 60,
                 child: IconButton(
