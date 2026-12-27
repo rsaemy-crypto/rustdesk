@@ -317,6 +317,9 @@ class _ConnectionPageState extends State<ConnectionPage>
               children: [
                 ElevatedButton.icon(
                     onPressed: _showRemoteAccessDialog,
+                    style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 14)),
                     icon: const Icon(Icons.connected_tv, size: 18),
                     label: const Text('Remote access')),
                 const Spacer(),

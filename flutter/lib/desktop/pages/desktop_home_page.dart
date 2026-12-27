@@ -181,7 +181,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: ConnectionPage(actions: [
-        TextButton.icon(
+        OutlinedButton.icon(
             onPressed: () => _showThisPcDialog(context),
             icon: const Icon(Icons.computer, size: 18),
             label: const Text('This PC')),

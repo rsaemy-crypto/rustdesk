@@ -539,7 +539,12 @@ class _GeneralState extends State<_General> {
             enabled: serviceBtnEnabled.value,
             style: serviceStop.value
                 ? null
-                : ElevatedButton.styleFrom(backgroundColor: Colors.grey))
+                : ElevatedButton.styleFrom(
+                    backgroundColor: Colors.transparent,
+                    shadowColor: Colors.transparent,
+                    foregroundColor:
+                        Theme.of(context).textTheme.titleLarge?.color,
+                    side: const BorderSide(color: Colors.grey)))
       ]);
     });
   }
