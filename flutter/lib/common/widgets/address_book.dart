@@ -37,6 +37,15 @@ class AddressBook extends StatefulWidget {
 
 class _AddressBookState extends State<AddressBook> {
   var menuPos = RelativeRect.fill;
+  // LL patch: the loading state ends after 15 s whatever happened.
+  final _loadWaitOver = false.obs;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.delayed(
+        const Duration(seconds: 15), () => _loadWaitOver.value = true);
+  }
 
   @override
   Widget build(BuildContext context) => Obx(() {
@@ -64,9 +73,20 @@ class _AddressBookState extends State<AddressBook> {
                   retry: null, // remove retry
                   close: () => gFFI.abModel.currentAbPushError.value = ''),
               Expanded(
-                child: Obx(() => stateGlobal.isPortrait.isTrue
-                    ? _buildAddressBookPortrait()
-                    : _buildAddressBookLandscape()),
+                child: Obx(() => (!gFFI.abModel.current.firstPullDone.value &&
+                        !_loadWaitOver.value &&
+                        gFFI.abModel.currentAbEmpty)
+                    ? Center(
+                        child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const CircularProgressIndicator(),
+                          Text(translate('Loading...')).paddingOnly(top: 12),
+                        ],
+                      ))
+                    : (stateGlobal.isPortrait.isTrue
+                        ? _buildAddressBookPortrait()
+                        : _buildAddressBookLandscape())),
               ),
             ],
           );

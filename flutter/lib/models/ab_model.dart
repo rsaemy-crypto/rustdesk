@@ -878,6 +878,8 @@ abstract class BaseAb {
   var abPulling =
       false; // Tracks whether a pull operation is currently in progress to prevent concurrent pulls. Unlike abLoading, this is not tied to UI updates.
   bool initialized = false;
+  // LL patch: true once the first pull attempt has ended, ok or not.
+  final firstPullDone = false.obs;
 
   String name();
 
@@ -906,6 +908,7 @@ abstract class BaseAb {
     } finally {
       abLoading.value = false;
       abPulling = false;
+      firstPullDone.value = true;
     }
   }
 

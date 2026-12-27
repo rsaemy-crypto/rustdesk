@@ -578,6 +578,7 @@ abstract class BasePeerCard extends StatelessWidget {
     final List<MenuEntryBase<String>> menuItems = [
       _connectAction(context),
       _transferFileAction(context),
+      if (!isWeb) await _forceAlwaysRelayAction(peer.id), // LL patch: moved up
       if (!isViewCameraMenuHidden()) _viewCameraAction(context),
       if (!isTerminalMenuHidden()) _terminalAction(context),
     ];
@@ -599,9 +600,6 @@ abstract class BasePeerCard extends StatelessWidget {
     menuItems.add(MenuEntryDivider<String>());
     menuItems.add(_requestApprovalAction(context));
     // menuItems.add(await _openNewConnInOptAction(peer.id));
-    if (!isWeb) {
-      menuItems.add(await _forceAlwaysRelayAction(peer.id));
-    }
     return menuItems;
   }
 

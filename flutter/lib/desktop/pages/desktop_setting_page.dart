@@ -509,6 +509,25 @@ class _GeneralState extends State<_General> {
       return _Card(title: 'Service', children: [
         _Button(serviceStop.value ? 'Start' : 'Stop', () {
           () async {
+            if (!serviceStop.value) {
+              // LL patch: confirm before stopping
+              final ok = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                        title: Text(translate('Stop')),
+                        content: const Text(
+                            'This PC can no longer be reached from other devices until the service is started again.'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(false),
+                              child: Text(translate('Cancel'))),
+                          TextButton(
+                              onPressed: () => Navigator.of(ctx).pop(true),
+                              child: Text(translate('Stop'))),
+                        ],
+                      ));
+              if (ok != true) return;
+            }
             serviceBtnEnabled.value = false;
             await start_service(serviceStop.value);
             // enable the button after 1 second
@@ -516,7 +535,11 @@ class _GeneralState extends State<_General> {
               serviceBtnEnabled.value = true;
             });
           }();
-        }, enabled: serviceBtnEnabled.value)
+        },
+            enabled: serviceBtnEnabled.value,
+            style: serviceStop.value
+                ? null
+                : ElevatedButton.styleFrom(backgroundColor: Colors.grey))
       ]);
     });
   }
