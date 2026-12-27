@@ -26,7 +26,10 @@ use hbb_common::{
     protobuf::Message as _,
     tokio::{
         self,
-        sync::mpsc::{self, UnboundedSender},
+        sync::{
+            mpsc::{self, UnboundedSender},
+            oneshot,
+        },
         task::spawn_blocking,
     },
     ResultType,
@@ -43,7 +46,7 @@ use std::{
     ops::{Deref, DerefMut},
     sync::{
         atomic::{AtomicI64, Ordering},
-        RwLock,
+        Mutex, RwLock,
     },
 };
 
@@ -171,6 +174,9 @@ struct IpcTaskRunner<T: InvokeUiCM> {
     read_jobs: Vec<fs::TransferJob>,
     pipelined: bool,
     blocks_in_flight: usize,
+    /// Held by a session that is not in `CLIENTS` yet: its `Login` comes once the password and
+    /// the 2FA code have been checked.
+    attaching: Option<std::sync::Arc<()>>,
 }
 
 lazy_static::lazy_static! {
@@ -561,6 +567,9 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                             break;
                         }
                         Ok(Some(data)) => {
+                            // Held until `Login` is handled. Everyone else who connects here
+                            // sends something else first.
+                            let _attaching = self.attaching.take();
                             match data {
                                 Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch} => {
                                     log::debug!("conn_id: {}", id);
@@ -828,7 +837,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
         }
     }
 
-    async fn ipc_task(stream: Connection, cm: ConnectionManager<T>) {
+    async fn ipc_task(stream: Connection, cm: ConnectionManager<T>, attaching: std::sync::Arc<()>) {
         log::debug!("ipc task begin");
         let (tx, rx) = mpsc::unbounded_channel::<Data>();
         let mut task_runner = Self {
@@ -846,6 +855,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
             read_jobs: Vec::new(),
             pipelined: false,
             blocks_in_flight: 0,
+            attaching: Some(attaching),
         };
 
         while task_runner.running {
@@ -857,6 +867,41 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                 .remove_connection(task_runner.conn_id, task_runner.close);
         }
         log::debug!("ipc task end");
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+type StopRequest = (i32, oneshot::Sender<bool>);
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+lazy_static::lazy_static! {
+    static ref STOP_IPC: Mutex<Option<UnboundedSender<StopRequest>>> = Default::default();
+}
+
+/// Has to be asked before the window closes because no session is left. False if one has come in
+/// meanwhile: the window stays. After true no session can attach any more, so that the server
+/// starts a new connection manager for the next one instead of losing it with this process.
+///
+/// `ended` is a session that the user has just refused, or 0.
+#[cfg(any(feature = "flutter", test))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub fn stop_ipc_if_idle(ended: i32) -> bool {
+    let (tx, rx) = oneshot::channel();
+    request_stop(ended, tx);
+    // Without an answer nobody is listening any more.
+    rx.blocking_recv().unwrap_or(true)
+}
+
+/// Ends the process, unless a session has come in meanwhile.
+#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
+pub fn quit_if_idle() {
+    request_stop(0, oneshot::channel().0);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn request_stop(ended: i32, reply: oneshot::Sender<bool>) {
+    if let Some(stop) = STOP_IPC.lock().unwrap().as_ref() {
+        stop.send((ended, reply)).ok();
     }
 }
 
@@ -873,27 +918,59 @@ pub async fn start_ipc<T: InvokeUiCM>(cm: ConnectionManager<T>) {
         *lock = Some(enabled);
     }
     match ipc::new_listener("_cm").await {
-        Ok(mut incoming) => {
-            while let Some(result) = incoming.next().await {
-                match result {
-                    Ok(stream) => {
-                        log::debug!("Got new connection");
-                        tokio::spawn(IpcTaskRunner::<T>::ipc_task(
-                            Connection::new(stream),
-                            cm.clone(),
-                        ));
-                    }
-                    Err(err) => {
-                        log::error!("Couldn't get cm client: {:?}", err);
-                    }
-                }
-            }
-        }
+        Ok(incoming) => accept_sessions(incoming, cm).await,
         Err(err) => {
             log::error!("Failed to start cm ipc server: {}", err);
         }
     }
     quit_cm();
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+async fn accept_sessions<T: InvokeUiCM>(
+    mut incoming: parity_tokio_ipc::Incoming,
+    cm: ConnectionManager<T>,
+) {
+    let (tx_stop, mut rx_stop) = mpsc::unbounded_channel::<StopRequest>();
+    *STOP_IPC.lock().unwrap() = Some(tx_stop);
+    let attaching = std::sync::Arc::new(());
+    loop {
+        tokio::select! {
+            biased;
+            Some(result) = incoming.next() => match result {
+                Ok(stream) => {
+                    log::debug!("Got new connection");
+                    tokio::spawn(IpcTaskRunner::<T>::ipc_task(
+                        Connection::new(stream),
+                        cm.clone(),
+                        attaching.clone(),
+                    ));
+                }
+                Err(err) => {
+                    log::error!("Couldn't get cm client: {:?}", err);
+                }
+            },
+            Some((ended, reply)) = rx_stop.recv() => {
+                let idle = std::sync::Arc::strong_count(&attaching) == 1
+                    && !CLIENTS
+                        .read()
+                        .unwrap()
+                        .values()
+                        .any(|c| c.id != ended && !c.disconnected);
+                if !idle {
+                    reply.send(false).ok();
+                    continue;
+                }
+                drop(incoming);
+                drop(rx_stop);
+                if reply.send(true).is_ok() {
+                    // The window closes now, which normally ends the process long before that.
+                    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                }
+                return;
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -1899,7 +1976,7 @@ mod tests {
 
     use crate::ipc::Data;
     use base::message_proto::{FileDirectory, Message};
-    use hbb_common::tokio::{runtime::Runtime, sync::mpsc::unbounded_channel};
+    use hbb_common::tokio::{runtime::Runtime, sync::mpsc::unbounded_channel, time};
     use std::fs;
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1933,7 +2010,7 @@ mod tests {
         let cm = ConnectionManager {
             ui_handler: Progress(tx),
         };
-        let task = tokio::spawn(IpcTaskRunner::ipc_task(stream, cm));
+        let task = tokio::spawn(IpcTaskRunner::ipc_task(stream, cm, Default::default()));
         let path = std::env::temp_dir().join(format!("{}.7z", uuid::Uuid::new_v4()));
         let size = 16 * 128 * 1024;
         fs::OpenOptions::new()
@@ -1984,6 +2061,71 @@ mod tests {
         assert_eq!(last["id"], 1);
         assert_eq!(last["finishedSize"], size);
         assert_eq!(last["done"], true);
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn manager_closes_only_without_a_session() -> ResultType<()> {
+        use parity_tokio_ipc::{dummy_endpoint, Endpoint};
+
+        #[derive(Clone)]
+        struct NoUi;
+        impl InvokeUiCM for NoUi {
+            fn add_connection(&self, _: &Client) {}
+            fn remove_connection(&self, _: i32, _: bool) {}
+            fn new_message(&self, _: i32, _: String) {}
+            fn change_theme(&self, _: String) {}
+            fn change_language(&self) {}
+            fn show_elevation(&self, _: bool) {}
+            fn update_voice_call_state(&self, _: &Client) {}
+            fn file_transfer_log(&self, _: &str, _: &str) {}
+        }
+        async fn window_closes(ended: i32) -> ResultType<bool> {
+            // The end of a session takes a moment to get here.
+            time::sleep(time::Duration::from_millis(200)).await;
+            Ok(spawn_blocking(move || stop_ipc_if_idle(ended)).await?)
+        }
+
+        let endpoint = dummy_endpoint();
+        let incoming = Endpoint::new(endpoint.clone()).incoming()?;
+        let cm = ConnectionManager { ui_handler: NoUi };
+        tokio::spawn(accept_sessions(incoming, cm));
+
+        let mut session = ipc::ConnectionTmpl::new(Endpoint::connect(&endpoint).await?);
+        assert!(!window_closes(0).await?, "waiting for the 2FA code");
+        session
+            .send(&Data::Login {
+                id: 7,
+                is_file_transfer: false,
+                is_view_camera: false,
+                is_terminal: true,
+                peer_id: "".to_owned(),
+                name: "".to_owned(),
+                avatar: "".to_owned(),
+                authorized: true,
+                port_forward: "".to_owned(),
+                keyboard: false,
+                clipboard: false,
+                audio: false,
+                file: false,
+                file_transfer_enabled: false,
+                restart: false,
+                recording: false,
+                block_input: false,
+                from_switch: false,
+                privacy_mode: false,
+            })
+            .await?;
+        assert!(!window_closes(0).await?, "logged in");
+        drop(session);
+        assert!(window_closes(0).await?);
+        assert!(
+            Endpoint::connect(&endpoint).await.is_err(),
+            "the next session needs another manager"
+        );
+        #[cfg(unix)]
+        fs::remove_file(endpoint)?;
         Ok(())
     }
 
@@ -2040,6 +2182,7 @@ mod tests {
         let task = tokio::spawn(IpcTaskRunner::ipc_task(
             stream,
             ConnectionManager { ui_handler: NoUi },
+            Default::default(),
         ));
         peer.send(&Data::FS(ipc::FS::ReadFile {
             path: dir.to_string_lossy().into_owned(),

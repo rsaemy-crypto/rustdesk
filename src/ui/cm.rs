@@ -45,7 +45,7 @@ impl InvokeUiCM for SciterHandler {
     fn remove_connection(&self, id: i32, close: bool) {
         self.call("removeConnection", &make_args!(id, close));
         if crate::ui_cm_interface::get_clients_length().eq(&0) {
-            crate::platform::quit_gui();
+            crate::ui_cm_interface::quit_if_idle();
         }
     }
 

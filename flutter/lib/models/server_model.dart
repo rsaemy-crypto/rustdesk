@@ -168,7 +168,11 @@ class ServerModel with ChangeNotifier {
             hideCmWindow();
             if (_zeroClientLengthCounter++ == 12) {
               // 6 second
-              windowManager.close();
+              if (await bind.cmStopIfIdle(endedConnId: 0)) {
+                windowManager.close();
+              } else {
+                _zeroClientLengthCounter = 0;
+              }
             }
           } else {
             _zeroClientLengthCounter = 0;
