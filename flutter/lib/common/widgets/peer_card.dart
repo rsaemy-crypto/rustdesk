@@ -148,7 +148,9 @@ class _PeerCardState extends State<_PeerCard>
       children: [
         Container(
             decoration: BoxDecoration(
-              color: str2color('${peer.id}${peer.platform}', 0x7f),
+              color: isPortrait
+                  ? str2color('${peer.id}${peer.platform}', 0x7f)
+                  : MyTheme.accent.withOpacity(0.12),
               borderRadius: isPortrait
                   ? BorderRadius.circular(_tileRadius)
                   : BorderRadius.only(
@@ -161,20 +163,30 @@ class _PeerCardState extends State<_PeerCard>
             height: isPortrait ? 50 : null,
             child: Stack(
               children: [
-                getPlatformImage(peer.platform, size: isPortrait ? 38 : 30)
+                (isPortrait
+                        ? getPlatformImage(peer.platform, size: 38)
+                        : const Icon(Icons.desktop_windows_outlined,
+                            size: 20, color: MyTheme.accent) as Widget)
                     .paddingAll(6),
                 if (_shouldBuildPasswordIcon(peer))
                   Positioned(
                     top: 1,
                     left: 1,
-                    child: Icon(Icons.key, size: 6, color: Colors.white),
+                    child: Icon(Icons.key,
+                        size: 6,
+                        color: isPortrait ? Colors.white : MyTheme.accent),
                   ),
               ],
             )),
         Expanded(
           child: Container(
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.background,
+              color: isPortrait
+                  ? Theme.of(context).colorScheme.background
+                  : Theme.of(context).scaffoldBackgroundColor,
+              border: isPortrait
+                  ? null
+                  : Border.all(color: Colors.grey.withOpacity(0.35)),
               borderRadius: BorderRadius.only(
                 topRight: Radius.circular(_tileRadius),
                 bottomRight: Radius.circular(_tileRadius),
@@ -186,7 +198,7 @@ class _PeerCardState extends State<_PeerCard>
                   child: Column(
                     children: [
                       Row(children: [
-                        getOnline(isPortrait ? 4 : 8, peer.online),
+                        if (isPortrait) getOnline(4, peer.online),
                         Expanded(
                             child: Text(
                           peer.alias.isEmpty ? formatID(peer.id) : peer.alias,
@@ -198,16 +210,41 @@ class _PeerCardState extends State<_PeerCard>
                         children: [
                           Flexible(
                             child: Tooltip(
-                              message: name,
-                              waitDuration: const Duration(seconds: 1),
+                              message: isPortrait
+                                  ? name
+                                  : [name, peer.platform]
+                                      .where((e) => e.isNotEmpty)
+                                      .join('\n'),
+                              waitDuration: const Duration(milliseconds: 500),
                               child: Align(
                                 alignment: Alignment.centerLeft,
-                                child: Text(
-                                  name,
-                                  style: isPortrait ? null : greyStyle,
-                                  textAlign: TextAlign.start,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
+                                child: isPortrait
+                                    ? Text(
+                                        name,
+                                        textAlign: TextAlign.start,
+                                        overflow: TextOverflow.ellipsis,
+                                      )
+                                    : Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          CircleAvatar(
+                                              radius: 3,
+                                              backgroundColor: peer.online
+                                                  ? Colors.green
+                                                  : kColorWarn),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            translate(peer.online
+                                                ? 'Online'
+                                                : 'Offline'),
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: peer.online
+                                                    ? const Color(0xFF15803D)
+                                                    : const Color(0xFFB45309)),
+                                          ),
+                                        ],
+                                      ),
                               ),
                             ),
                           ),
