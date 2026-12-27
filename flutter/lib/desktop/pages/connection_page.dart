@@ -356,10 +356,14 @@ class _ConnectionPageState extends State<ConnectionPage>
         builder: (_) => StatefulBuilder(builder: (ctx, setDialogState) {
               _remoteDialogCtx = ctx;
               _remoteDialogSetState = setDialogState;
-              return Dialog(
-                  child: Column(
+              return Center(
+                  child: Material(
+                      color: Theme.of(ctx).scaffoldBackgroundColor,
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: [_buildRemoteIDTextField(context)]));
+                          children: [_buildRemoteIDTextField(context)])));
             })).then((_) {
       _remoteDialogCtx = null;
       _remoteDialogSetState = null;

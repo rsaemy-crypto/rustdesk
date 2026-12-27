@@ -198,8 +198,12 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     final isOutgoingOnly = bind.isOutgoingOnly();
     showDialog(
         context: context,
-        builder: (ctx) => Dialog(
-                child: SizedBox(
+        builder: (ctx) => Center(
+                child: Material(
+              color: Theme.of(ctx).scaffoldBackgroundColor,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
               width: 280,
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 buildTip(ctx),
@@ -212,7 +216,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
                         onPressed: () => Navigator.of(ctx).pop(),
                         child: Text(translate('Close')))),
               ]).paddingSymmetric(vertical: 12, horizontal: 4),
-            )));
+            ))));
   }
 
   buildIDBoard(BuildContext context) {
