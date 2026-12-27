@@ -376,7 +376,9 @@ class _PeersViewState extends State<_PeersView>
     if (widget.peers.loadEvent != LoadEvent.recent) {
       switch (sortedBy) {
         case PeerSortType.remoteId:
-          peers.sort((p1, p2) => p1.getId().compareTo(p2.getId()));
+          String llName(Peer p) =>
+              (p.alias.isEmpty ? p.getId() : p.alias).toLowerCase();
+          peers.sort((p1, p2) => llName(p1).compareTo(llName(p2)));
           break;
         case PeerSortType.remoteHost:
           peers.sort((p1, p2) =>
