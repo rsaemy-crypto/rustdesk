@@ -86,7 +86,7 @@ class _PeerTabPageState extends State<PeerTabPage>
               : PeerUiType.list;
     }
     hideAbTagsPanel.value =
-        bind.mainGetLocalOption(key: kOptionHideAbTagsPanel) == 'Y';
+        bind.mainGetLocalOption(key: kOptionHideAbTagsPanel) != 'N'; // LL patch: hidden by default
   }
 
   Future<void> handleTabSelection(int tabIndex) async {
@@ -556,7 +556,7 @@ class _PeerTabPageState extends State<PeerTabPage>
         onTap: () async {
           await bind.mainSetLocalOption(
               key: kOptionHideAbTagsPanel,
-              value: hideAbTagsPanel.value ? defaultOptionNo : "Y");
+              value: hideAbTagsPanel.value ? "N" : "Y");
           hideAbTagsPanel.value = !hideAbTagsPanel.value;
         });
   }

@@ -63,8 +63,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        buildLeftPane(context),
-        if (!isIncomingOnly) const VerticalDivider(width: 1),
+        if (isIncomingOnly) buildLeftPane(context), // LL patch: no left panel
         if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
       ],
     ));
@@ -181,8 +180,39 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   buildRightPane(BuildContext context) {
     return Container(
       color: Theme.of(context).scaffoldBackgroundColor,
-      child: ConnectionPage(),
+      child: ConnectionPage(actions: [
+        TextButton.icon(
+            onPressed: () => _showThisPcDialog(context),
+            icon: const Icon(Icons.computer, size: 18),
+            label: const Text('This PC')),
+        IconButton(
+            tooltip: translate('Settings'),
+            onPressed: DesktopTabPage.onAddSetting,
+            icon: const Icon(Icons.settings, size: 20)),
+      ]),
     );
+  }
+
+  // LL patch: what the left panel showed (ID, password, notices).
+  void _showThisPcDialog(BuildContext context) {
+    final isOutgoingOnly = bind.isOutgoingOnly();
+    showDialog(
+        context: context,
+        builder: (ctx) => Dialog(
+                child: SizedBox(
+              width: 280,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                buildTip(ctx),
+                if (!isOutgoingOnly) buildIDBoard(ctx),
+                if (!isOutgoingOnly) buildPasswordBoard(ctx),
+                Obx(() => buildHelpCards(stateGlobal.updateUrl.value)),
+                Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: Text(translate('Close')))),
+              ]).paddingSymmetric(vertical: 12, horizontal: 4),
+            )));
   }
 
   buildIDBoard(BuildContext context) {

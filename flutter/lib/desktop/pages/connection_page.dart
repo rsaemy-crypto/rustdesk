@@ -189,7 +189,11 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
 /// Connection page for connecting to a remote peer.
 class ConnectionPage extends StatefulWidget {
-  const ConnectionPage({Key? key}) : super(key: key);
+  const ConnectionPage({Key? key, this.actions = const <Widget>[]})
+      : super(key: key);
+
+  // LL patch: buttons shown at the right of the top bar.
+  final List<Widget> actions;
 
   @override
   State<ConnectionPage> createState() => _ConnectionPageState();
@@ -311,10 +315,15 @@ class _ConnectionPageState extends State<ConnectionPage>
           children: [
             Row(
               children: [
-                Flexible(child: _buildRemoteIDTextField(context)),
+                ElevatedButton.icon(
+                    onPressed: _showRemoteAccessDialog,
+                    icon: const Icon(Icons.connected_tv, size: 18),
+                    label: const Text('Remote access')),
+                const Spacer(),
+                ...widget.actions,
               ],
-            ).marginOnly(top: 22),
-            SizedBox(height: 12),
+            ).marginOnly(top: 12, right: 12),
+            SizedBox(height: 4),
             Divider().paddingOnly(right: 12),
             Expanded(child: PeerTabPage()),
           ],
@@ -325,6 +334,37 @@ class _ConnectionPageState extends State<ConnectionPage>
     );
   }
 
+  // LL patch: the ID field lives in this dialog.
+  BuildContext? _remoteDialogCtx;
+  StateSetter? _remoteDialogSetState;
+
+  // The page refreshes the field with setState; the dialog must follow.
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (_remoteDialogCtx?.mounted == true) {
+      _remoteDialogSetState?.call(() {});
+    }
+  }
+
+  void _showRemoteAccessDialog() {
+    showDialog(
+        context: context,
+        builder: (_) => StatefulBuilder(builder: (ctx, setDialogState) {
+              _remoteDialogCtx = ctx;
+              _remoteDialogSetState = setDialogState;
+              return Dialog(
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [_buildRemoteIDTextField(context)]));
+            })).then((_) {
+      _remoteDialogCtx = null;
+      _remoteDialogSetState = null;
+    });
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _idFocusNode.requestFocus());
+  }
+
   /// Callback for the connect button.
   /// Connects to the selected peer.
   void onConnect(
@@ -332,6 +372,10 @@ class _ConnectionPageState extends State<ConnectionPage>
       bool isViewCamera = false,
       bool isTerminal = false,
       bool isTcpTunneling = false}) {
+    final dialogCtx = _remoteDialogCtx;
+    if (dialogCtx != null && dialogCtx.mounted) {
+      Navigator.of(dialogCtx).pop();
+    }
     var id = _idController.id;
     connect(context, id,
         isFileTransfer: isFileTransfer,

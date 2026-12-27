@@ -53,7 +53,7 @@ class PeerTabModel with ChangeNotifier {
         return list;
       }();
   final List<int> orders =
-      List.generate(maxTabCount, (index) => index, growable: false);
+      List.of([0, 1, 2, 4, 3], growable: false); // LL patch: Address book last
   List<int> get visibleEnabledOrderedIndexs =>
       orders.where((e) => isVisibleEnabled[e]).toList();
   List<Peer> _selectedPeers = List.empty(growable: true);
@@ -110,10 +110,11 @@ class PeerTabModel with ChangeNotifier {
     }
     // init currentTab
     _currentTab =
-        int.tryParse(bind.getLocalFlutterOption(k: kOptionPeerTabIndex)) ?? 0;
+        int.tryParse(bind.getLocalFlutterOption(k: kOptionPeerTabIndex)) ?? 3;
     if (_currentTab < 0 || _currentTab >= maxTabCount) {
       _currentTab = 0;
     }
+    _currentTab = 3; // LL patch: always open on Address book
     _trySetCurrentTabToFirstVisibleEnabled();
   }
 
