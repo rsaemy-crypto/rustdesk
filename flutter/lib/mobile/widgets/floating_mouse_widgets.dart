@@ -550,11 +550,13 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
 
   void _onBodyPointerMoveUpdate(PointerMoveEvent event) {
     if (_unlockPress) return;
-    // A resting finger always shakes a little: only a real move stops the lock.
-    if ((event.position - _pressPosition).distance > 12) {
-      _lockTimer?.cancel();
-      _lockTimer = null;
+    // A resting finger always shakes a little: only a real move is a drag.
+    // Without this, a tap with any shake sent no click at all.
+    if (!_isDragging && (event.position - _pressPosition).distance <= 12) {
+      return;
     }
+    _lockTimer?.cancel();
+    _lockTimer = null;
     _cursorModel.blockEvents = true;
     // If move, it's a drag, not a tap.
     _isDragging = true;
