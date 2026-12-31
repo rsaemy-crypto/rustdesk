@@ -77,7 +77,11 @@ class _FloatingMouseWidgetsState extends State<FloatingMouseWidgets> {
     if (!virtualMouseMode.showVirtualMouse) {
       return const Offstage();
     }
-    return Stack(
+    // The body is smaller than the screen (camera cut-out, bars), so give the
+    // buttons the real size of the area they are placed in.
+    return LayoutBuilder(builder: (context, constraints) {
+      final areaSize = constraints.biggest;
+      return Stack(
       children: [
         FloatingWheel(
           inputModel: _inputModel,
@@ -92,14 +96,17 @@ class _FloatingMouseWidgetsState extends State<FloatingMouseWidgets> {
           isLeft: true,
           inputModel: _inputModel,
           cursorModel: _cursorModel,
+          areaSize: areaSize,
         ),
         FloatingLeftRightButton(
           isLeft: false,
           inputModel: _inputModel,
           cursorModel: _cursorModel,
+          areaSize: areaSize,
         ),
       ],
     );
+    });
   }
 }
 
@@ -358,11 +365,13 @@ class FloatingLeftRightButton extends StatefulWidget {
   final bool isLeft;
   final InputModel inputModel;
   final CursorModel cursorModel;
+  final Size? areaSize;
   const FloatingLeftRightButton(
       {super.key,
       required this.isLeft,
       required this.inputModel,
-      required this.cursorModel});
+      required this.cursorModel,
+      this.areaSize});
 
   @override
   State<FloatingLeftRightButton> createState() =>
@@ -394,6 +403,10 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   Offset _pressPosition = Offset.zero;
 
   bool get _isLeft => widget.isLeft;
+  Size get _area {
+    final a = widget.areaSize;
+    return (a != null && a.isFinite) ? a : MediaQuery.of(context).size;
+  }
   InputModel get _inputModel => widget.inputModel;
   CursorModel get _cursorModel => widget.cursorModel;
 
@@ -477,12 +490,13 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   void _restorePosition(Orientation ori) {
     final ps = bind.getLocalFlutterOption(k: _getPositionKey(ori));
     final pos = _loadPositionFromString(ps);
+    final size = _area;
+    final maxY = size.height - _kSpaceToVerticalEdge - _kLeftRightButtonHeight;
     if (pos == null) {
-      final size = MediaQuery.of(context).size;
-      _position = Offset(_getOffsetX(size.width),
-          size.height - _kSpaceToVerticalEdge - _kLeftRightButtonHeight);
+      _position = Offset(_getOffsetX(size.width), maxY);
     } else {
-      _position = pos;
+      // A saved spot can be off the visible area: pull it back in.
+      _position = Offset(pos.dx, pos.dy > maxY ? maxY : pos.dy);
       _preSavedPos = pos;
     }
   }
@@ -508,8 +522,7 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   }
 
   void _onMoveUpdateDelta(Offset delta) {
-    final context = this.context;
-    final size = MediaQuery.of(context).size;
+    final size = _area;
     Offset newPosition = _position + delta;
     double minX = _kSpaceToHorizontalEdge;
     double minY = _kSpaceToVerticalEdge;
