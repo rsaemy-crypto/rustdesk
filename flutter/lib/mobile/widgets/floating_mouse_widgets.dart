@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/remote_input.dart';
@@ -384,6 +385,14 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   final Duration _pressTimeout = const Duration(milliseconds: 200);
   bool _isDragging = false;
 
+  // Hold lock: a long press keeps the remote button down after the finger
+  // lifts, so one finger can then drag. The next touch on the button lets go.
+  Timer? _lockTimer;
+  final Duration _lockTimeout = const Duration(milliseconds: 700);
+  bool _locked = false;
+  bool _unlockPress = false;
+  Offset _pressPosition = Offset.zero;
+
   bool get _isLeft => widget.isLeft;
   InputModel get _inputModel => widget.inputModel;
   CursorModel get _cursorModel => widget.cursorModel;
@@ -409,6 +418,7 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
       _cursorModel.removeBlockedRect(_lastBlockedRect!);
     }
     _tapDownTimer?.cancel();
+    _lockTimer?.cancel();
     _trySavePosition();
     super.dispose();
   }
@@ -522,6 +532,12 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   }
 
   void _onBodyPointerMoveUpdate(PointerMoveEvent event) {
+    if (_unlockPress) return;
+    // A resting finger always shakes a little: only a real move stops the lock.
+    if ((event.position - _pressPosition).distance > 12) {
+      _lockTimer?.cancel();
+      _lockTimer = null;
+    }
     _cursorModel.blockEvents = true;
     // If move, it's a drag, not a tap.
     _isDragging = true;
@@ -576,11 +592,43 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
       child: Listener(
         onPointerMove: _onBodyPointerMoveUpdate,
         onPointerDown: (event) async {
+          if (_locked) {
+            // Touching a locked button lets go of it, without a click.
+            _unlockPress = true;
+            _remoteButtonDown = false;
+            _inputModel.tapUp(_isLeft ? MouseButtons.left : MouseButtons.right);
+            setState(() {
+              _locked = false;
+            });
+            return;
+          }
           final press = Object();
           _activePress = press;
           _isDragging = false;
+          _pressPosition = event.position;
           setState(() {
             _isDown = true;
+          });
+          _lockTimer?.cancel();
+          // Only the left button locks.
+          _lockTimer = !_isLeft ? null : Timer(_lockTimeout, () {
+            _lockTimer = null;
+            () async {
+              if (!mounted || !identical(_activePress, press)) return;
+              if (!_remoteButtonDown) {
+                // A shaky finger cancelled the hold timer: press the button now.
+                await _cursorModel.syncCursorPosition();
+                if (!mounted || !identical(_activePress, press)) return;
+                _remoteButtonDown = true;
+                await _inputModel
+                    .tapDown(_isLeft ? MouseButtons.left : MouseButtons.right);
+                if (!mounted || !identical(_activePress, press)) return;
+              }
+              HapticFeedback.mediumImpact();
+              setState(() {
+                _locked = true;
+              });
+            }();
           });
           // Start a timer. If it fires, it's a hold.
           _tapDownTimer?.cancel();
@@ -598,11 +646,25 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
         },
         onPointerUp: (event) {
           if (!mounted) return;
+          if (_unlockPress) {
+            _unlockPress = false;
+            return;
+          }
+          _lockTimer?.cancel();
+          _lockTimer = null;
           _activePress = null;
           _cursorModel.blockEvents = false;
           setState(() {
             _isDown = false;
           });
+          if (_locked) {
+            // Keep the remote button down; one finger now drags.
+            isSpecialHoldDragActive = false;
+            if (_isDragging) {
+              _trySavePosition();
+            }
+            return;
+          }
           // If timer is active, it's a quick tap.
           if (_tapDownTimer != null) {
             _tapDownTimer!.cancel();
@@ -631,6 +693,12 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
         },
         onPointerCancel: (event) {
           if (!mounted) return;
+          if (_unlockPress) {
+            _unlockPress = false;
+            return;
+          }
+          _lockTimer?.cancel();
+          _lockTimer = null;
           _activePress = null;
           _cursorModel.blockEvents = false;
           setState(() {
@@ -638,7 +706,7 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
           });
           _tapDownTimer?.cancel();
           _tapDownTimer = null;
-          if (_remoteButtonDown) {
+          if (_remoteButtonDown && !_locked) {
             _remoteButtonDown = false;
             _inputModel.tapUp(_isLeft ? MouseButtons.left : MouseButtons.right);
           }
@@ -652,7 +720,7 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
           height: _kLeftRightButtonHeight,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: _kDefaultColor,
+            color: _locked ? _kTapDownColor : _kDefaultColor,
             border: Border.all(
                 color: _isDown ? _kTapDownColor : _kDefaultBorderColor,
                 width: _kBorderWidth),
