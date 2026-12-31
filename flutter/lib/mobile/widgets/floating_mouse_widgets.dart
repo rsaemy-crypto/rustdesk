@@ -552,18 +552,11 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
     if (_unlockPress) return;
     // A resting finger always shakes a little: only a real move is a drag.
     // Without this, a tap with any shake sent no click at all.
-    if (!_isDragging && (event.position - _pressPosition).distance <= 12) {
-      return;
+    // The buttons are pinned: a move never drags them, so a tap always clicks.
+    if ((event.position - _pressPosition).distance > 12) {
+      _lockTimer?.cancel();
+      _lockTimer = null;
     }
-    _lockTimer?.cancel();
-    _lockTimer = null;
-    _cursorModel.blockEvents = true;
-    // If move, it's a drag, not a tap.
-    _isDragging = true;
-    // Cancel the timer to prevent it from being recognized as a tap/hold.
-    _tapDownTimer?.cancel();
-    _tapDownTimer = null;
-    _onMoveUpdateDelta(event.delta);
   }
 
   Widget _buildButtonIcon() {
@@ -605,12 +598,15 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
     }
     // Keep the button inside the area it is drawn in, whatever spot was stored.
     final area = _area;
-    final shownX = _position.dx
-        .clamp(0.0, max(0.0, area.width - _kLeftRightButtonWidth))
-        .toDouble();
-    final shownY = _position.dy
-        .clamp(0.0, max(0.0, area.height - _kLeftRightButtonHeight))
-        .toDouble();
+    // Pinned: centred, just above the bottom bar. Saved spots are ignored.
+    final shownX = _getOffsetX(area.width);
+    final shownY = max(0.0, area.height - _kLeftRightButtonHeight - 36);
+    if (_position != Offset(shownX, shownY)) {
+      _position = Offset(shownX, shownY);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _updateBlockedRect();
+      });
+    }
     final log = 'LLBTN left=$_isLeft pos=$_position shown=($shownX, $shownY) '
         'area=${widget.areaSize} mq=${MediaQuery.of(context).size} saved=$_lastSaved';
     if (log != _lastLog) {
