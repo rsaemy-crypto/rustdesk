@@ -401,6 +401,8 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   bool _locked = false;
   bool _unlockPress = false;
   Offset _pressPosition = Offset.zero;
+  String _lastSaved = '';
+  String _lastLog = '';
 
   bool get _isLeft => widget.isLeft;
   Size get _area {
@@ -413,6 +415,7 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   @override
   void initState() {
     super.initState();
+    debugPrint('LLBTN init left=$_isLeft');
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final currentOrientation = MediaQuery.of(context).orientation;
       _previousOrientation = currentOrientation;
@@ -459,7 +462,8 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   String _getPositionKey(Orientation ori) {
     final strLeftRight = _isLeft ? 'l' : 'r';
     final strOri = ori == Orientation.landscape ? 'l' : 'p';
-    return '$strLeftRight$strOri-mouse-btn-pos';
+    // New key: spots saved by older builds could be off the screen.
+    return '$strLeftRight$strOri-mouse-btn-pos2';
   }
 
   static Offset? _loadPositionFromString(String s) {
@@ -490,13 +494,13 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
   void _restorePosition(Orientation ori) {
     final ps = bind.getLocalFlutterOption(k: _getPositionKey(ori));
     final pos = _loadPositionFromString(ps);
-    final size = _area;
-    final maxY = size.height - _kSpaceToVerticalEdge - _kLeftRightButtonHeight;
+    _lastSaved = ps;
     if (pos == null) {
-      _position = Offset(_getOffsetX(size.width), maxY);
+      // Three quarters down: inside the picture on any phone, cut-out or not.
+      final size = _area;
+      _position = Offset(_getOffsetX(size.width), size.height * 0.75);
     } else {
-      // A saved spot can be off the visible area: pull it back in.
-      _position = Offset(pos.dx, pos.dy > maxY ? maxY : pos.dy);
+      _position = pos;
       _preSavedPos = pos;
     }
   }
@@ -597,9 +601,23 @@ class _FloatingLeftRightButtonState extends State<FloatingLeftRightButton> {
     if (!_isInitialized) {
       return Positioned(child: Offstage());
     }
+    // Keep the button inside the area it is drawn in, whatever spot was stored.
+    final area = _area;
+    final shownX = _position.dx
+        .clamp(0.0, max(0.0, area.width - _kLeftRightButtonWidth))
+        .toDouble();
+    final shownY = _position.dy
+        .clamp(0.0, max(0.0, area.height - _kLeftRightButtonHeight))
+        .toDouble();
+    final log = 'LLBTN left=$_isLeft pos=$_position shown=($shownX, $shownY) '
+        'area=${widget.areaSize} mq=${MediaQuery.of(context).size} saved=$_lastSaved';
+    if (log != _lastLog) {
+      _lastLog = log;
+      debugPrint(log);
+    }
     return Positioned(
-      left: _position.dx,
-      top: _position.dy,
+      left: shownX,
+      top: shownY,
       // We can't use the GestureDetector here, because `onTapDown` may be
       // triggered sometimes when dragging.
       child: Listener(
